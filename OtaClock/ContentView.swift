@@ -31,6 +31,7 @@ struct ContentView: View {
             }
         }
         .padding(4)
+        .opacity(0.6)
         .onReceive(timer) { _ in
             currentFrame = (currentFrame + 1) % frameCount
         }
