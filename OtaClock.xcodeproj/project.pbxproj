@@ -12,6 +12,7 @@
 		E31A00002B5F00000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E31A00002B5F00000000013 /* Assets.xcassets */; };
 		E31A00002B5F00000000004 /* sound1.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = E31A00002B5F00000000014 /* sound1.mp3 */; };
 		E31A00002B5F00000000005 /* sound2.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = E31A00002B5F00000000015 /* sound2.mp3 */; };
+		E31A00002B5F00000000006 /* AlarmPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31A00002B5F00000000017 /* AlarmPickerView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,7 @@
 		E31A00002B5F00000000014 /* sound1.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = sound1.mp3; sourceTree = "<group>"; };
 		E31A00002B5F00000000015 /* sound2.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = sound2.mp3; sourceTree = "<group>"; };
 		E31A00002B5F00000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E31A00002B5F00000000017 /* AlarmPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmPickerView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -48,6 +50,7 @@
 			children = (
 				E31A00002B5F00000000011 /* OtaClockApp.swift */,
 				E31A00002B5F00000000012 /* ContentView.swift */,
+				E31A00002B5F00000000017 /* AlarmPickerView.swift */,
 				E31A00002B5F00000000013 /* Assets.xcassets */,
 				E31A00002B5F00000000014 /* sound1.mp3 */,
 				E31A00002B5F00000000015 /* sound2.mp3 */,
@@ -137,6 +140,7 @@
 			files = (
 				E31A00002B5F00000000001 /* OtaClockApp.swift in Sources */,
 				E31A00002B5F00000000002 /* ContentView.swift in Sources */,
+				E31A00002B5F00000000006 /* AlarmPickerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

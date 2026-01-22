@@ -3,9 +3,11 @@ import AVFoundation
 
 struct ContentView: View {
     @StateObject private var clockManager = ClockManager()
+    @ObservedObject private var alarmManager = AlarmManager.shared
     @State private var currentFrame = 0
     @State private var audioPlayer1: AVAudioPlayer?
     @State private var audioPlayer2: AVAudioPlayer?
+    @State private var flashOn = false
 
     private let frameCount = 5
     private let frameWidth: CGFloat = 40
@@ -14,12 +16,17 @@ struct ContentView: View {
     private let animationInterval: TimeInterval = 0.4
 
     private let timer = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
+    private let flashTimer = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 0) {
             // Top row: bubble on left
             HStack {
                 SpeechBubbleView(dateText: clockManager.dateText, timeText: clockManager.timeText, dayText: clockManager.dayText)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        handleBubbleTap()
+                    }
                 Spacer()
             }
 
@@ -28,15 +35,40 @@ struct ContentView: View {
                 Spacer()
 
                 SpriteView(currentFrame: currentFrame, frameWidth: frameWidth, frameHeight: frameHeight, scale: scale)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        handleSpriteTap()
+                    }
             }
         }
         .padding(4)
-        .opacity(0.6)
+        .opacity(alarmManager.isRinging && flashOn ? 0.4 : 0.6)
         .onReceive(timer) { _ in
             currentFrame = (currentFrame + 1) % frameCount
         }
+        .onReceive(flashTimer) { _ in
+            if alarmManager.isRinging {
+                flashOn.toggle()
+            } else {
+                flashOn = false
+            }
+        }
         .onAppear {
             setupAudio()
+        }
+    }
+
+    private func handleBubbleTap() {
+        if alarmManager.isRinging {
+            alarmManager.stopRinging()
+        } else {
+            NotificationCenter.default.post(name: .showAlarmPicker, object: nil)
+        }
+    }
+
+    private func handleSpriteTap() {
+        if alarmManager.isRinging {
+            alarmManager.stopRinging()
         }
     }
 
