@@ -4,6 +4,7 @@ import AVFoundation
 struct ContentView: View {
     @StateObject private var clockManager = ClockManager()
     @ObservedObject private var alarmManager = AlarmManager.shared
+    @ObservedObject private var settings = SettingsManager.shared
     @State private var currentFrame = 0
     @State private var audioPlayer1: AVAudioPlayer?
     @State private var audioPlayer2: AVAudioPlayer?
@@ -22,10 +23,11 @@ struct ContentView: View {
         VStack(spacing: 0) {
             // Top row: bubble on left
             HStack {
-                SpeechBubbleView(dateText: clockManager.dateText, timeText: clockManager.timeText, dayText: clockManager.dayText)
-                    .contentShape(Rectangle())
+                SpeechBubbleView(dateText: clockManager.dateText, timeText: clockManager.timeText, dayText: clockManager.dayText, isRinging: alarmManager.isRinging)
                     .onTapGesture {
-                        handleBubbleTap()
+                        if alarmManager.isRinging {
+                            alarmManager.stopRinging()
+                        }
                     }
                 Spacer()
             }
@@ -42,7 +44,7 @@ struct ContentView: View {
             }
         }
         .padding(4)
-        .opacity(alarmManager.isRinging && flashOn ? 0.4 : 0.6)
+        .opacity(alarmManager.isRinging && flashOn ? max(settings.widgetOpacity - 0.2, 0.1) : settings.widgetOpacity)
         .onReceive(timer) { _ in
             currentFrame = (currentFrame + 1) % frameCount
         }
@@ -58,13 +60,6 @@ struct ContentView: View {
         }
     }
 
-    private func handleBubbleTap() {
-        if alarmManager.isRinging {
-            alarmManager.stopRinging()
-        } else {
-            NotificationCenter.default.post(name: .showAlarmPicker, object: nil)
-        }
-    }
 
     private func handleSpriteTap() {
         if alarmManager.isRinging {
@@ -121,6 +116,7 @@ struct SpeechBubbleView: View {
     let dateText: String
     let timeText: String
     let dayText: String
+    let isRinging: Bool
 
     var body: some View {
         ZStack {
@@ -155,6 +151,40 @@ struct SpeechBubbleView: View {
             .offset(x: -2, y: -15)
         }
         .frame(width: 116, height: 84)
+        .overlay(
+            RightClickArea {
+                if !isRinging {
+                    NotificationCenter.default.post(name: .showAlarmManager, object: nil)
+                }
+            }
+        )
+    }
+}
+
+struct RightClickArea: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> RightClickView {
+        let view = RightClickView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ nsView: RightClickView, context: Context) {
+        nsView.action = action
+    }
+}
+
+class RightClickView: NSView {
+    var action: (() -> Void)?
+
+    override func rightMouseDown(with event: NSEvent) {
+        action?()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // Allow normal click to pass through for dragging
+        super.mouseDown(with: event)
     }
 }
 
