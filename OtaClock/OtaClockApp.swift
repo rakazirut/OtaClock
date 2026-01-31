@@ -19,9 +19,212 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    @Published var pomodoroWorkMinutes: Int {
+        didSet {
+            UserDefaults.standard.set(pomodoroWorkMinutes, forKey: "pomodoroWorkMinutes")
+        }
+    }
+
+    @Published var pomodoroShortBreakMinutes: Int {
+        didSet {
+            UserDefaults.standard.set(pomodoroShortBreakMinutes, forKey: "pomodoroShortBreakMinutes")
+        }
+    }
+
+    @Published var pomodoroLongBreakMinutes: Int {
+        didSet {
+            UserDefaults.standard.set(pomodoroLongBreakMinutes, forKey: "pomodoroLongBreakMinutes")
+        }
+    }
+
     private init() {
-        let saved = UserDefaults.standard.double(forKey: "widgetOpacity")
-        self.widgetOpacity = saved > 0 ? saved : 0.6  // Default to 0.6
+        let savedOpacity = UserDefaults.standard.double(forKey: "widgetOpacity")
+        self.widgetOpacity = savedOpacity > 0 ? savedOpacity : 0.6
+
+        let savedWork = UserDefaults.standard.integer(forKey: "pomodoroWorkMinutes")
+        self.pomodoroWorkMinutes = savedWork > 0 ? savedWork : 25
+
+        let savedShort = UserDefaults.standard.integer(forKey: "pomodoroShortBreakMinutes")
+        self.pomodoroShortBreakMinutes = savedShort > 0 ? savedShort : 5
+
+        let savedLong = UserDefaults.standard.integer(forKey: "pomodoroLongBreakMinutes")
+        self.pomodoroLongBreakMinutes = savedLong > 0 ? savedLong : 15
+    }
+}
+
+class PomodoroManager: ObservableObject {
+    static let shared = PomodoroManager()
+
+    enum State: String {
+        case idle = "Idle"
+        case working = "Working"
+        case paused = "Paused"
+        case onBreak = "Break"
+        case onLongBreak = "Long Break"
+    }
+
+    @Published var state: State = .idle
+    @Published var timeRemaining: Int = 0  // seconds
+    @Published var completedPomodoros: Int = 0
+    @Published var isFlashing: Bool = false
+
+    private let settings = SettingsManager.shared
+    var pomosUntilLongBreak: Int = 4
+
+    // Durations from settings (in seconds)
+    var workDuration: Int { settings.pomodoroWorkMinutes * 60 }
+    var shortBreakDuration: Int { settings.pomodoroShortBreakMinutes * 60 }
+    var longBreakDuration: Int { settings.pomodoroLongBreakMinutes * 60 }
+
+    private var timer: Timer?
+    private var audioPlayer: AVAudioPlayer?
+    private var stateBeforePause: State = .idle
+
+    var timeRemainingFormatted: String {
+        let minutes = timeRemaining / 60
+        let seconds = timeRemaining % 60
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+
+    var statusText: String {
+        switch state {
+        case .idle:
+            return "Pomodoro: Idle"
+        case .working:
+            return "Working: \(timeRemainingFormatted)"
+        case .paused:
+            return "Paused: \(timeRemainingFormatted)"
+        case .onBreak:
+            return "Break: \(timeRemainingFormatted)"
+        case .onLongBreak:
+            return "Long Break: \(timeRemainingFormatted)"
+        }
+    }
+
+    var isRunning: Bool {
+        state == .working || state == .onBreak || state == .onLongBreak
+    }
+
+    var isActive: Bool {
+        state != .idle
+    }
+
+    func start() {
+        if state == .paused {
+            resume()
+            return
+        }
+        state = .working
+        timeRemaining = workDuration
+        startTimer()
+    }
+
+    func pause() {
+        guard isRunning else { return }
+        stateBeforePause = state
+        state = .paused
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func resume() {
+        guard state == .paused else { return }
+        state = stateBeforePause
+        startTimer()
+    }
+
+    func skip() {
+        timer?.invalidate()
+        timer = nil
+
+        switch state {
+        case .working, .paused:
+            // Skipping work counts as completing it
+            completedPomodoros += 1
+            startBreak()
+        case .onBreak, .onLongBreak:
+            startWork()
+        case .idle:
+            start()
+        }
+    }
+
+    func reset() {
+        timer?.invalidate()
+        timer = nil
+        state = .idle
+        timeRemaining = 0
+        completedPomodoros = 0
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        // Add to .common mode so timer runs even when menu is open
+        RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    private func tick() {
+        guard timeRemaining > 0 else { return }
+        timeRemaining -= 1
+
+        if timeRemaining == 0 {
+            timerCompleted()
+        }
+    }
+
+    private func timerCompleted() {
+        timer?.invalidate()
+        timer = nil
+        playCompletionSound()
+        flashBriefly()
+
+        switch state {
+        case .working:
+            completedPomodoros += 1
+            startBreak()
+        case .onBreak, .onLongBreak:
+            startWork()
+        default:
+            break
+        }
+    }
+
+    private func startBreak() {
+        if completedPomodoros > 0 && completedPomodoros % pomosUntilLongBreak == 0 {
+            state = .onLongBreak
+            timeRemaining = longBreakDuration
+        } else {
+            state = .onBreak
+            timeRemaining = shortBreakDuration
+        }
+        startTimer()
+    }
+
+    private func startWork() {
+        state = .working
+        timeRemaining = workDuration
+        startTimer()
+    }
+
+    private func playCompletionSound() {
+        guard let url = Bundle.main.url(forResource: "sound1", withExtension: "mp3") else { return }
+        do {
+            audioPlayer = try AVAudioPlayer(contentsOf: url)
+            audioPlayer?.numberOfLoops = 0  // Play once
+            audioPlayer?.play()
+        } catch {
+            print("Failed to play completion sound: \(error)")
+        }
+    }
+
+    private func flashBriefly() {
+        isFlashing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.isFlashing = false
+        }
     }
 }
 
@@ -233,6 +436,102 @@ struct OtaClockApp: App {
     }
 }
 
+struct PomodoroSettingsView: View {
+    private let settings = SettingsManager.shared
+
+    @State private var workMinutes: Int = 25
+    @State private var shortBreakMinutes: Int = 5
+    @State private var longBreakMinutes: Int = 15
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Form {
+                Section {
+                    Stepper(value: $workMinutes, in: 1...120) {
+                        HStack {
+                            Text("Work Duration")
+                            Spacer()
+                            Text("\(workMinutes) min")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    Stepper(value: $shortBreakMinutes, in: 1...60) {
+                        HStack {
+                            Text("Short Break")
+                            Spacer()
+                            Text("\(shortBreakMinutes) min")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    Stepper(value: $longBreakMinutes, in: 1...60) {
+                        HStack {
+                            Text("Long Break")
+                            Spacer()
+                            Text("\(longBreakMinutes) min")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Durations")
+                } footer: {
+                    Text("Long break occurs after every 4 work sessions")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Section {
+                    HStack {
+                        Button("Classic (25/5/15)") {
+                            workMinutes = 25
+                            shortBreakMinutes = 5
+                            longBreakMinutes = 15
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("Long (40/10/20)") {
+                            workMinutes = 40
+                            shortBreakMinutes = 10
+                            longBreakMinutes = 20
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                } header: {
+                    Text("Presets")
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack(spacing: 12) {
+                Button("Cancel") {
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+
+                Button("Save") {
+                    settings.pomodoroWorkMinutes = workMinutes
+                    settings.pomodoroShortBreakMinutes = shortBreakMinutes
+                    settings.pomodoroLongBreakMinutes = longBreakMinutes
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
+        .frame(width: 280, height: 280)
+        .onAppear {
+            workMinutes = settings.pomodoroWorkMinutes
+            shortBreakMinutes = settings.pomodoroShortBreakMinutes
+            longBreakMinutes = settings.pomodoroLongBreakMinutes
+        }
+    }
+
+    private func dismiss() {
+        NSApp.keyWindow?.close()
+    }
+}
+
 class OpacitySliderView: NSView {
     private let slider: NSSlider
     private let label: NSTextField
@@ -269,9 +568,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     var alarmPickerWindow: NSWindow?
     var alarmManagerWindow: NSWindow?
+    var pomodoroSettingsWindow: NSWindow?
     var statusItem: NSStatusItem!
     let alarmManager = AlarmManager.shared
+    let pomodoroManager = PomodoroManager.shared
     var editingAlarm: Alarm?
+    var menuUpdateTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenuBarIcon()
@@ -323,6 +625,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(NSMenuItem(title: "OtaClock", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+
+        // Pomodoro section
+        let pomoStatus = NSMenuItem(title: "Pomodoro: Idle", action: nil, keyEquivalent: "")
+        pomoStatus.tag = 300
+        menu.addItem(pomoStatus)
+
+        let pomoStartPause = NSMenuItem(title: "  Start", action: #selector(pomoStartPause), keyEquivalent: "")
+        pomoStartPause.tag = 301
+        menu.addItem(pomoStartPause)
+
+        let pomoSkip = NSMenuItem(title: "  Skip", action: #selector(pomoSkip), keyEquivalent: "")
+        pomoSkip.tag = 302
+        menu.addItem(pomoSkip)
+
+        let pomoReset = NSMenuItem(title: "  Reset", action: #selector(pomoReset), keyEquivalent: "")
+        pomoReset.tag = 303
+        menu.addItem(pomoReset)
+
+        let pomoSettings = NSMenuItem(title: "  Settings...", action: #selector(showPomodoroSettings), keyEquivalent: "")
+        pomoSettings.tag = 304
+        menu.addItem(pomoSettings)
+
         menu.addItem(NSMenuItem.separator())
 
         // Alarms section header
@@ -419,6 +744,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         alarmManager.stopRinging()
     }
 
+    @objc func pomoStartPause() {
+        if pomodoroManager.state == .paused {
+            pomodoroManager.resume()
+        } else if pomodoroManager.isRunning {
+            pomodoroManager.pause()
+        } else {
+            pomodoroManager.start()
+        }
+    }
+
+    @objc func pomoSkip() {
+        pomodoroManager.skip()
+    }
+
+    @objc func pomoReset() {
+        pomodoroManager.reset()
+    }
+
+    @objc func showPomodoroSettings() {
+        if pomodoroSettingsWindow == nil {
+            pomodoroSettingsWindow = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 280, height: 280),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            pomodoroSettingsWindow?.title = "Pomodoro Settings"
+            pomodoroSettingsWindow?.center()
+            pomodoroSettingsWindow?.level = .floating
+            pomodoroSettingsWindow?.isReleasedWhenClosed = false
+        }
+        let settingsView = PomodoroSettingsView()
+        pomodoroSettingsWindow?.contentView = NSHostingView(rootView: settingsView)
+        pomodoroSettingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc func editAlarm(_ sender: NSMenuItem) {
         guard let alarm = sender.representedObject as? Alarm else { return }
         NotificationCenter.default.post(name: .showAlarmPickerForEdit, object: alarm)
@@ -460,7 +822,52 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate: NSMenuDelegate {
+    func menuWillOpen(_ menu: NSMenu) {
+        // Start timer to update pomodoro display while menu is open
+        menuUpdateTimer?.invalidate()
+        menuUpdateTimer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.updatePomodoroMenuItems()
+        }
+        RunLoop.main.add(menuUpdateTimer!, forMode: .common)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        menuUpdateTimer?.invalidate()
+        menuUpdateTimer = nil
+    }
+
+    private func updatePomodoroMenuItems() {
+        guard let menu = statusItem.menu else { return }
+        if let pomoStatus = menu.item(withTag: 300) {
+            pomoStatus.title = pomodoroManager.statusText
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        // Update Pomodoro status
+        if let pomoStatus = menu.item(withTag: 300) {
+            pomoStatus.title = pomodoroManager.statusText
+        }
+
+        // Update Start/Pause button
+        if let pomoStartPause = menu.item(withTag: 301) {
+            if pomodoroManager.isRunning {
+                pomoStartPause.title = "  Pause"
+            } else if pomodoroManager.state == .paused {
+                pomoStartPause.title = "  Resume"
+            } else {
+                pomoStartPause.title = "  Start"
+            }
+        }
+
+        // Update Skip/Reset enabled state
+        if let pomoSkip = menu.item(withTag: 302) {
+            pomoSkip.isEnabled = pomodoroManager.isActive
+        }
+        if let pomoReset = menu.item(withTag: 303) {
+            pomoReset.isEnabled = pomodoroManager.isActive
+        }
+
         // Remove existing alarm items (tags 101-105)
         for tag in 101...105 {
             if let item = menu.item(withTag: tag) {

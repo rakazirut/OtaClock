@@ -4,52 +4,65 @@ import AVFoundation
 struct ContentView: View {
     @StateObject private var clockManager = ClockManager()
     @ObservedObject private var alarmManager = AlarmManager.shared
+    @ObservedObject private var pomodoroManager = PomodoroManager.shared
     @ObservedObject private var settings = SettingsManager.shared
-    @State private var currentFrame = 0
+    @State private var frameIndex = 0
     @State private var audioPlayer1: AVAudioPlayer?
     @State private var audioPlayer2: AVAudioPlayer?
     @State private var flashOn = false
 
-    private let frameCount = 5
+    private let idleFrames = [0, 0, 0, 0, 0, 0, 0, 1]  // Mostly standing, occasional blink
+    private let allFrames = [0, 1, 2, 3, 4]  // Full animation for alarm
     private let frameWidth: CGFloat = 40
     private let frameHeight: CGFloat = 64
     private let scale: CGFloat = 2.0
-    private let animationInterval: TimeInterval = 0.4
 
     private let timer = Timer.publish(every: 0.4, on: .main, in: .common).autoconnect()
     private let flashTimer = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
+    private var currentFrames: [Int] {
+        alarmManager.isRinging ? allFrames : idleFrames
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            // Top row: bubble on left
-            HStack {
-                SpeechBubbleView(dateText: clockManager.dateText, timeText: clockManager.timeText, dayText: clockManager.dayText, isRinging: alarmManager.isRinging)
-                    .onTapGesture {
-                        if alarmManager.isRinging {
-                            alarmManager.stopRinging()
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                // Top row: bubble on left
+                HStack {
+                    SpeechBubbleView(dateText: clockManager.dateText, timeText: clockManager.timeText, dayText: clockManager.dayText, isRinging: alarmManager.isRinging)
+                        .onTapGesture {
+                            if alarmManager.isRinging {
+                                alarmManager.stopRinging()
+                            }
                         }
-                    }
-                Spacer()
+                    Spacer()
+                }
+
+                // Bottom row: character on right
+                HStack(alignment: .top) {
+                    Spacer()
+
+                    SpriteView(currentFrame: currentFrames[frameIndex % currentFrames.count], frameWidth: frameWidth, frameHeight: frameHeight, scale: scale)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            handleSpriteTap()
+                        }
+                }
             }
 
-            // Bottom row: character on right
-            HStack(alignment: .top) {
-                Spacer()
-
-                SpriteView(currentFrame: currentFrame, frameWidth: frameWidth, frameHeight: frameHeight, scale: scale)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        handleSpriteTap()
-                    }
+            // Pomodoro indicator badge
+            if pomodoroManager.isActive {
+                PomodoroIndicator(manager: pomodoroManager)
+                    .offset(x: -4, y: 4)
             }
         }
         .padding(4)
-        .opacity(alarmManager.isRinging && flashOn ? max(settings.widgetOpacity - 0.2, 0.1) : settings.widgetOpacity)
+        .opacity(currentOpacity)
         .onReceive(timer) { _ in
-            currentFrame = (currentFrame + 1) % frameCount
+            frameIndex = (frameIndex + 1) % currentFrames.count
         }
         .onReceive(flashTimer) { _ in
-            if alarmManager.isRinging {
+            if alarmManager.isRinging || pomodoroManager.isFlashing {
                 flashOn.toggle()
             } else {
                 flashOn = false
@@ -60,6 +73,14 @@ struct ContentView: View {
         }
     }
 
+
+    private var currentOpacity: Double {
+        let isFlashing = alarmManager.isRinging || pomodoroManager.isFlashing
+        if isFlashing && flashOn {
+            return max(settings.widgetOpacity - 0.2, 0.1)
+        }
+        return settings.widgetOpacity
+    }
 
     private func handleSpriteTap() {
         if alarmManager.isRinging {
@@ -203,6 +224,50 @@ struct SoundButton: View {
                 .cornerRadius(4)
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct PomodoroIndicator: View {
+    @ObservedObject var manager: PomodoroManager
+
+    var backgroundColor: Color {
+        switch manager.state {
+        case .working, .paused:
+            return Color.red.opacity(0.85)
+        case .onBreak, .onLongBreak:
+            return Color.green.opacity(0.85)
+        case .idle:
+            return Color.gray.opacity(0.85)
+        }
+    }
+
+    var stateLabel: String {
+        switch manager.state {
+        case .working:
+            return "WORK"
+        case .paused:
+            return "PAUSE"
+        case .onBreak:
+            return "BREAK"
+        case .onLongBreak:
+            return "LONG"
+        case .idle:
+            return ""
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(stateLabel)
+                .font(.system(size: 7, weight: .bold))
+            Text(manager.timeRemainingFormatted)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(backgroundColor)
+        .cornerRadius(6)
     }
 }
 
